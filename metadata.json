@@ -1,0 +1,8 @@
+{
+  "name": "Sajjad Zarif Group Ticketing Portal",
+  "description": "B2B airline group ticketing, seat allocation inventory, reservation management, live expiry countdowns, and agent ledger platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

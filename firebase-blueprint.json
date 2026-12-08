@@ -1,0 +1,351 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Portal user profile storing RBAC role, staff permissions, and agency linkage.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "full_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "staff_admin", "agent"] },
+        "agency_id": { "type": "string", "maxLength": 128 },
+        "staff_permissions": { "type": "object" },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "full_name", "email", "role", "is_active", "created_at", "updated_at"]
+    },
+    "Agency": {
+      "title": "Agency",
+      "description": "Registered B2B travel agency account and approval status.",
+      "type": "object",
+      "properties": {
+        "owner_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "agency_name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "owner_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "whatsapp": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "business_address": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "credit_limit": { "type": "number" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["owner_uid", "agency_name", "owner_name", "email", "phone", "whatsapp", "business_address", "status", "credit_limit", "created_at", "updated_at"]
+    },
+    "Airline": {
+      "title": "Airline",
+      "description": "Partner airline directory.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "iata_code": { "type": "string", "minLength": 2, "maxLength": 4, "pattern": "^[A-Z0-9]{2,4}$" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "iata_code", "country", "is_active", "created_at", "updated_at"]
+    },
+    "GroupAllocation": {
+      "title": "GroupAllocation",
+      "description": "Airline group seat block allocation with category, sector, fares, and seat counts.",
+      "type": "object",
+      "properties": {
+        "group_name": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["Umrah", "Saudi Arabia", "UAE", "Qatar", "Bahrain", "Oman", "United Kingdom", "Other International Groups"] },
+        "airline_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "airline_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "airline_iata": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "origin_code": { "type": "string", "minLength": 3, "maxLength": 4 },
+        "origin_city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "destination_code": { "type": "string", "minLength": 3, "maxLength": 4 },
+        "destination_city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "departure_date": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "return_date": { "type": "string", "maxLength": 32 },
+        "total_seats": { "type": "number" },
+        "available_seats": { "type": "number" },
+        "reserved_seats": { "type": "number" },
+        "adult_fare": { "type": "number" },
+        "child_fare": { "type": "number" },
+        "infant_fare": { "type": "number" },
+        "baggage_allowance": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "booking_deadline": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "closed", "sold_out"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "is_demo": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["group_name", "category", "airline_id", "origin_code", "destination_code", "departure_date", "total_seats", "available_seats", "adult_fare", "child_fare", "infant_fare", "baggage_allowance", "booking_deadline", "status", "created_at", "updated_at"]
+    },
+    "Flight": {
+      "title": "Flight",
+      "description": "Individual flight sector inside a group allocation.",
+      "type": "object",
+      "properties": {
+        "group_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "airline_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "airline_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "airline_iata": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "flight_number": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "departure_airport": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "arrival_airport": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "departure_terminal": { "type": "string", "maxLength": 64 },
+        "arrival_terminal": { "type": "string", "maxLength": 64 },
+        "departure_date": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "departure_time": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "arrival_date": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "arrival_time": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "baggage_allowance": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "flight_status": { "type": "string", "enum": ["scheduled", "limited", "closed", "cancelled"] },
+        "available_seats": { "type": "number" },
+        "adult_fare": { "type": "number" },
+        "child_fare": { "type": "number" },
+        "infant_fare": { "type": "number" },
+        "is_demo": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["group_id", "airline_id", "flight_number", "departure_airport", "arrival_airport", "departure_date", "departure_time", "arrival_date", "arrival_time", "flight_status", "available_seats", "adult_fare", "child_fare", "infant_fare", "created_at", "updated_at"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Group seat reservation record with locked fare totals, expiry deadline, and payment balances.",
+      "type": "object",
+      "properties": {
+        "booking_reference": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^SZGT-[0-9]{4}-[0-9]{6}$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "group_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flight_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adults_count": { "type": "number" },
+        "children_count": { "type": "number" },
+        "infants_count": { "type": "number" },
+        "seated_passengers": { "type": "number" },
+        "total_passengers": { "type": "number" },
+        "unit_adult_fare": { "type": "number" },
+        "unit_child_fare": { "type": "number" },
+        "unit_infant_fare": { "type": "number" },
+        "total_fare": { "type": "number" },
+        "amount_paid": { "type": "number" },
+        "remaining_balance": { "type": "number" },
+        "booking_status": { "type": "string", "enum": ["pending", "confirmed", "ticketed", "expired", "cancelled"] },
+        "payment_status": { "type": "string", "enum": ["unpaid", "partially_paid", "paid", "refunded"] },
+        "airline_pnr": { "type": "string", "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "idempotency_key": { "type": "string", "minLength": 6, "maxLength": 128 },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "expiring_notified": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["booking_reference", "agent_id", "agency_id", "group_id", "flight_id", "adults_count", "children_count", "infants_count", "seated_passengers", "total_passengers", "total_fare", "amount_paid", "remaining_balance", "booking_status", "payment_status", "expires_at", "created_at", "updated_at"]
+    },
+    "BookingPassenger": {
+      "title": "BookingPassenger",
+      "description": "Sensitive passenger passport & identity record linked to a booking.",
+      "type": "object",
+      "properties": {
+        "booking_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passenger_type": { "type": "string", "enum": ["adult", "child", "infant"] },
+        "first_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "last_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gender": { "type": "string", "enum": ["Male", "Female"] },
+        "date_of_birth": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "nationality": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "passport_number": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "passport_expiry": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "ticket_number": { "type": "string", "maxLength": 40 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["booking_id", "agent_id", "agency_id", "passenger_type", "first_name", "last_name", "gender", "date_of_birth", "nationality", "passport_number", "passport_expiry", "created_at"]
+    },
+    "BookingStatusHistory": {
+      "title": "BookingStatusHistory",
+      "description": "Immutable transition log of booking status changes.",
+      "type": "object",
+      "properties": {
+        "booking_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previous_status": { "type": "string", "maxLength": 32 },
+        "new_status": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "changed_by": { "type": "string", "maxLength": 128 },
+        "changed_by_name": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["booking_id", "agent_id", "agency_id", "new_status", "created_at"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Verified agency payment receipt recorded by administration.",
+      "type": "object",
+      "properties": {
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "booking_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "booking_reference": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "payment_date": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "payment_method": { "type": "string", "enum": ["Bank Transfer", "Cash Deposit", "Cheque", "Credit Balance", "Online Transfer"] },
+        "amount": { "type": "number" },
+        "transaction_reference": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recorded_by_name": { "type": "string", "maxLength": 120 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["agency_id", "agent_id", "booking_id", "payment_date", "payment_method", "amount", "transaction_reference", "recorded_by", "created_at"]
+    },
+    "AgentLedgerEntry": {
+      "title": "AgentLedgerEntry",
+      "description": "Financial debit/credit/refund/adjustment ledger entry for an agency.",
+      "type": "object",
+      "properties": {
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_name": { "type": "string", "maxLength": 160 },
+        "booking_id": { "type": "string", "maxLength": 128 },
+        "booking_reference": { "type": "string", "maxLength": 40 },
+        "payment_id": { "type": "string", "maxLength": 128 },
+        "entry_type": { "type": "string", "enum": ["debit", "credit", "adjustment"] },
+        "amount": { "type": "number" },
+        "balance_after": { "type": "number" },
+        "description": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["agency_id", "agent_id", "entry_type", "amount", "balance_after", "description", "created_at"]
+    },
+    "TicketDocument": {
+      "title": "TicketDocument",
+      "description": "Metadata for airline-issued e-ticket PDF stored in Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "booking_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agency_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passenger_id": { "type": "string", "maxLength": 128 },
+        "airline_pnr": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "ticket_number": { "type": "string", "maxLength": 40 },
+        "file_name": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "storage_path": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "file_size": { "type": "number" },
+        "uploaded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["booking_id", "agent_id", "agency_id", "airline_pnr", "file_name", "storage_path", "file_size", "uploaded_by", "issued_at", "created_at"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app portal notification for agents and admins.",
+      "type": "object",
+      "properties": {
+        "agency_id": { "type": "string", "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "booking_id": { "type": "string", "maxLength": 128 },
+        "notification_type": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "notification_type", "title", "message", "is_read", "created_at"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only operational audit record.",
+      "type": "object",
+      "properties": {
+        "actor_id": { "type": "string", "maxLength": 128 },
+        "actor_name": { "type": "string", "maxLength": 120 },
+        "actor_role": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entity_type": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entity_id": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "entity_type", "created_at"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "Portal-wide operational setting (expiry hours, office contact, terms).",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "value": { "type": "string", "maxLength": 4000 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "value", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and server/admin RBAC role assignments."
+    },
+    "/agencies/{agencyId}": {
+      "schema": { "$ref": "#/entities/Agency" },
+      "description": "Travel agency registrations, approval statuses, and credit limits."
+    },
+    "/airlines/{airlineId}": {
+      "schema": { "$ref": "#/entities/Airline" },
+      "description": "Airline master records."
+    },
+    "/group_allocations/{groupId}": {
+      "schema": { "$ref": "#/entities/GroupAllocation" },
+      "description": "Airline group seat allocations and fares."
+    },
+    "/flights/{flightId}": {
+      "schema": { "$ref": "#/entities/Flight" },
+      "description": "Flight sectors linked to group allocations."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Agency bookings with locked fares and server-authoritative expiry timestamps."
+    },
+    "/booking_passengers/{passengerId}": {
+      "schema": { "$ref": "#/entities/BookingPassenger" },
+      "description": "Protected passenger passport records linked to bookings."
+    },
+    "/booking_status_history/{historyId}": {
+      "schema": { "$ref": "#/entities/BookingStatusHistory" },
+      "description": "Audit trail of booking status transitions."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Admin-recorded payment receipts."
+    },
+    "/agent_ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/AgentLedgerEntry" },
+      "description": "Agency financial debit/credit ledger entries."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/TicketDocument" },
+      "description": "Airline e-ticket PDF storage references."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications per user/agency."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable operational audit logs."
+    },
+    "/system_settings/{settingKey}": {
+      "schema": { "$ref": "#/entities/SystemSetting" },
+      "description": "Global portal configuration key-value entries."
+    }
+  }
+}

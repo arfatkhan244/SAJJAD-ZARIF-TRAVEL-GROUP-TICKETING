@@ -1,0 +1,43 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'arfatkhan0036@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdminOrTicketManager() {
+      return isBootstrappedSuperAdmin()
+        || (
+          isSignedIn()
+          && firestore.exists(/databases/ai-studio-sajjadzarifgroup-030ce19b-ce5c-4cb6-9daa-0ff5c51ae879/documents/users/$(request.auth.uid))
+          && firestore.get(/databases/ai-studio-sajjadzarifgroup-030ce19b-ce5c-4cb6-9daa-0ff5c51ae879/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'staff_admin']
+        );
+    }
+
+    function isBookingOwner(bookingId) {
+      return isSignedIn()
+        && firestore.exists(/databases/ai-studio-sajjadzarifgroup-030ce19b-ce5c-4cb6-9daa-0ff5c51ae879/documents/bookings/$(bookingId))
+        && firestore.get(/databases/ai-studio-sajjadzarifgroup-030ce19b-ce5c-4cb6-9daa-0ff5c51ae879/documents/bookings/$(bookingId)).data.agent_id == request.auth.uid;
+    }
+
+    // Airline-issued E-Ticket PDFs: /tickets/{agencyId}/{bookingId}/{fileName}
+    match /tickets/{agencyId}/{bookingId}/{fileName} {
+      allow read: if isSignedIn() && (isBookingOwner(bookingId) || isAdminOrTicketManager());
+      allow write: if isSignedIn()
+        && isAdminOrTicketManager()
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+    }
+  }
+}

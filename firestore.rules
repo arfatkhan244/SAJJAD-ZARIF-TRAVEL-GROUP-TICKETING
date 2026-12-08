@@ -1,0 +1,968 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL HARDENED PRIMITIVES (Eight Pillars)
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'arfatkhan0036@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin()
+        || (isSignedIn() && userExists() && userDoc().role == 'super_admin' && userDoc().is_active == true);
+    }
+
+    function isStaffAdmin() {
+      return isSignedIn() && userExists() && userDoc().role == 'staff_admin' && userDoc().is_active == true;
+    }
+
+    function isAdminRecord(u) {
+      return u.is_active == true && u.role in ['super_admin', 'staff_admin'];
+    }
+
+    function isAdmin() {
+      return isBootstrappedSuperAdmin()
+        || (isSignedIn() && userExists() && isAdminRecord(userDoc()));
+    }
+
+    function hasStaffPermRecord(u, perm) {
+      return u.is_active == true
+        && (
+          u.role == 'super_admin'
+          || (u.role == 'staff_admin' && u.staff_permissions[perm] == true)
+        );
+    }
+
+    function hasStaffPerm(perm) {
+      return isBootstrappedSuperAdmin()
+        || (isSignedIn() && userExists() && hasStaffPermRecord(userDoc(), perm));
+    }
+
+    function isApprovedAgency(agencyId) {
+      return agencyId is string
+        && exists(/databases/$(database)/documents/agencies/$(agencyId))
+        && get(/databases/$(database)/documents/agencies/$(agencyId)).data.status == 'approved';
+    }
+
+    function isApprovedAgentRecord(u) {
+      return u.role == 'agent'
+        && u.is_active == true
+        && isApprovedAgency(u.agency_id);
+    }
+
+    function isApprovedAgent() {
+      return isSignedIn()
+        && userExists()
+        && isApprovedAgentRecord(userDoc());
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'username', 'full_name', 'email', 'role', 'staff_permissions',
+          'is_active', 'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'full_name', 'email', 'role', 'agency_id', 'staff_permissions',
+          'is_active', 'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role in ['super_admin', 'staff_admin', 'agent']
+        && (!('agency_id' in data) || data.agency_id == null || (data.agency_id is string && data.agency_id.size() <= 128))
+        && data.staff_permissions is map
+        && data.is_active is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidAgency(data) {
+      return data.keys().hasAll([
+          'owner_uid', 'username', 'agency_name', 'owner_name', 'email', 'phone',
+          'whatsapp', 'business_address', 'status', 'credit_limit',
+          'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.keys().hasOnly([
+          'owner_uid', 'username', 'agency_name', 'owner_name', 'email', 'phone',
+          'whatsapp', 'business_address', 'status', 'credit_limit',
+          'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && isValidId(data.owner_uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.agency_name is string && data.agency_name.size() >= 2 && data.agency_name.size() <= 160
+        && data.owner_name is string && data.owner_name.size() >= 2 && data.owner_name.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40
+        && data.whatsapp is string && data.whatsapp.size() >= 4 && data.whatsapp.size() <= 40
+        && data.business_address is string && data.business_address.size() >= 4 && data.business_address.size() <= 300
+        && data.status in ['pending', 'approved', 'rejected', 'suspended']
+        && data.credit_limit is number && data.credit_limit >= 0
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidAirline(data) {
+      return data.keys().hasAll(['name', 'iata_code', 'country', 'is_active', 'created_at', 'updated_at', 'created_ts', 'updated_ts'])
+        && data.keys().hasOnly(['name', 'iata_code', 'country', 'is_active', 'created_at', 'updated_at', 'created_ts', 'updated_ts'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.iata_code is string && data.iata_code.size() >= 2 && data.iata_code.size() <= 4
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 80
+        && data.is_active is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll([
+          'group_name', 'category', 'airline_id', 'airline_name', 'airline_iata',
+          'origin_code', 'origin_city', 'destination_code', 'destination_city',
+          'departure_date', 'total_seats', 'available_seats', 'reserved_seats',
+          'adult_fare', 'child_fare', 'infant_fare', 'baggage_allowance',
+          'booking_deadline', 'status', 'is_demo', 'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.keys().hasOnly([
+          'group_name', 'category', 'airline_id', 'airline_name', 'airline_iata',
+          'origin_code', 'origin_city', 'destination_code', 'destination_city',
+          'departure_date', 'return_date', 'total_seats', 'available_seats', 'reserved_seats',
+          'adult_fare', 'child_fare', 'infant_fare', 'baggage_allowance',
+          'booking_deadline', 'status', 'description', 'is_demo',
+          'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.group_name is string && data.group_name.size() >= 3 && data.group_name.size() <= 180
+        && data.category in ['Umrah', 'Saudi Arabia', 'UAE', 'Qatar', 'Bahrain', 'Oman', 'United Kingdom', 'Other International Groups']
+        && isValidId(data.airline_id)
+        && data.airline_name is string && data.airline_name.size() >= 2 && data.airline_name.size() <= 120
+        && data.airline_iata is string && data.airline_iata.size() >= 2 && data.airline_iata.size() <= 4
+        && data.origin_code is string && data.origin_code.size() >= 3 && data.origin_code.size() <= 8
+        && data.origin_city is string && data.origin_city.size() >= 2 && data.origin_city.size() <= 80
+        && data.destination_code is string && data.destination_code.size() >= 3 && data.destination_code.size() <= 8
+        && data.destination_city is string && data.destination_city.size() >= 2 && data.destination_city.size() <= 80
+        && data.departure_date is string && data.departure_date.size() <= 32
+        && (!('return_date' in data) || data.return_date == null || (data.return_date is string && data.return_date.size() <= 32))
+        && data.total_seats is number && data.total_seats >= 0
+        && data.available_seats is number && data.available_seats >= 0 && data.available_seats <= data.total_seats
+        && data.reserved_seats is number && data.reserved_seats >= 0
+        && data.adult_fare is number && data.adult_fare >= 0
+        && data.child_fare is number && data.child_fare >= 0
+        && data.infant_fare is number && data.infant_fare >= 0
+        && data.baggage_allowance is string && data.baggage_allowance.size() <= 140
+        && data.booking_deadline is string && data.booking_deadline.size() <= 40
+        && data.status in ['active', 'closed', 'sold_out']
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 1000))
+        && data.is_demo is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidFlight(data) {
+      return data.keys().hasAll([
+          'group_id', 'airline_id', 'airline_name', 'airline_iata', 'flight_number',
+          'departure_airport', 'arrival_airport', 'departure_terminal', 'arrival_terminal',
+          'departure_date', 'departure_time', 'arrival_date', 'arrival_time',
+          'baggage_allowance', 'flight_status', 'available_seats',
+          'adult_fare', 'child_fare', 'infant_fare', 'is_demo',
+          'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.keys().hasOnly([
+          'group_id', 'airline_id', 'airline_name', 'airline_iata', 'flight_number',
+          'departure_airport', 'arrival_airport', 'departure_terminal', 'arrival_terminal',
+          'departure_date', 'departure_time', 'arrival_date', 'arrival_time',
+          'baggage_allowance', 'flight_status', 'available_seats',
+          'adult_fare', 'child_fare', 'infant_fare', 'is_demo',
+          'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && isValidId(data.group_id)
+        && isValidId(data.airline_id)
+        && data.airline_name is string && data.airline_name.size() <= 120
+        && data.airline_iata is string && data.airline_iata.size() <= 4
+        && data.flight_number is string && data.flight_number.size() >= 2 && data.flight_number.size() <= 24
+        && data.departure_airport is string && data.departure_airport.size() <= 8
+        && data.arrival_airport is string && data.arrival_airport.size() <= 8
+        && data.departure_terminal is string && data.departure_terminal.size() <= 64
+        && data.arrival_terminal is string && data.arrival_terminal.size() <= 64
+        && data.departure_date is string && data.departure_date.size() <= 32
+        && data.departure_time is string && data.departure_time.size() <= 16
+        && data.arrival_date is string && data.arrival_date.size() <= 32
+        && data.arrival_time is string && data.arrival_time.size() <= 16
+        && data.baggage_allowance is string && data.baggage_allowance.size() <= 140
+        && data.flight_status in ['scheduled', 'limited', 'closed', 'cancelled']
+        && data.available_seats is number && data.available_seats >= 0
+        && data.adult_fare is number && data.adult_fare >= 0
+        && data.child_fare is number && data.child_fare >= 0
+        && data.infant_fare is number && data.infant_fare >= 0
+        && data.is_demo is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'booking_reference', 'agent_id', 'agency_id', 'agency_name',
+          'group_id', 'group_name', 'category', 'flight_id', 'flight_number',
+          'airline_name', 'airline_iata', 'departure_airport', 'arrival_airport',
+          'departure_terminal', 'arrival_terminal', 'departure_date', 'departure_time',
+          'arrival_date', 'arrival_time', 'baggage_allowance',
+          'adults_count', 'children_count', 'infants_count', 'seated_passengers', 'total_passengers',
+          'unit_adult_fare', 'unit_child_fare', 'unit_infant_fare',
+          'total_fare', 'amount_paid', 'remaining_balance',
+          'booking_status', 'payment_status', 'is_demo', 'idempotency_key',
+          'expires_at', 'expiring_notified', 'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.keys().hasOnly([
+          'booking_reference', 'agent_id', 'agency_id', 'agency_name',
+          'agency_phone', 'agency_email', 'agency_address', 'owner_name',
+          'group_id', 'group_name', 'category', 'flight_id', 'flight_number',
+          'airline_name', 'airline_iata', 'departure_airport', 'arrival_airport',
+          'departure_terminal', 'arrival_terminal', 'departure_date', 'departure_time',
+          'arrival_date', 'arrival_time', 'return_date', 'baggage_allowance',
+          'adults_count', 'children_count', 'infants_count', 'seated_passengers', 'total_passengers',
+          'unit_adult_fare', 'unit_child_fare', 'unit_infant_fare',
+          'total_fare', 'amount_paid', 'remaining_balance',
+          'booking_status', 'payment_status', 'airline_pnr', 'notes', 'is_demo', 'idempotency_key',
+          'expires_at', 'expiring_notified', 'created_at', 'updated_at', 'created_ts', 'updated_ts'
+        ])
+        && data.booking_reference is string && data.booking_reference.size() >= 6 && data.booking_reference.size() <= 40
+        && isValidId(data.agent_id)
+        && isValidId(data.agency_id)
+        && data.agency_name is string && data.agency_name.size() <= 160
+        && isValidId(data.group_id)
+        && data.group_name is string && data.group_name.size() <= 180
+        && data.category is string && data.category.size() <= 60
+        && isValidId(data.flight_id)
+        && data.flight_number is string && data.flight_number.size() <= 24
+        && data.airline_name is string && data.airline_name.size() <= 120
+        && data.airline_iata is string && data.airline_iata.size() <= 4
+        && data.departure_airport is string && data.departure_airport.size() <= 8
+        && data.arrival_airport is string && data.arrival_airport.size() <= 8
+        && data.departure_terminal is string && data.departure_terminal.size() <= 64
+        && data.arrival_terminal is string && data.arrival_terminal.size() <= 64
+        && data.departure_date is string && data.departure_date.size() <= 32
+        && data.departure_time is string && data.departure_time.size() <= 16
+        && data.arrival_date is string && data.arrival_date.size() <= 32
+        && data.arrival_time is string && data.arrival_time.size() <= 16
+        && (!('return_date' in data) || data.return_date == null || (data.return_date is string && data.return_date.size() <= 32))
+        && data.baggage_allowance is string && data.baggage_allowance.size() <= 140
+        && data.adults_count is number && data.adults_count >= 1
+        && data.children_count is number && data.children_count >= 0
+        && data.infants_count is number && data.infants_count >= 0
+        && data.seated_passengers == data.adults_count + data.children_count
+        && data.total_passengers == data.adults_count + data.children_count + data.infants_count
+        && data.unit_adult_fare is number && data.unit_adult_fare >= 0
+        && data.unit_child_fare is number && data.unit_child_fare >= 0
+        && data.unit_infant_fare is number && data.unit_infant_fare >= 0
+        && data.total_fare is number && data.total_fare >= 0
+        && data.amount_paid is number && data.amount_paid >= 0
+        && data.remaining_balance is number && data.remaining_balance >= 0
+        && data.booking_status in ['pending', 'confirmed', 'ticketed', 'expired', 'cancelled']
+        && data.payment_status in ['unpaid', 'partially_paid', 'paid', 'refunded']
+        && (!('airline_pnr' in data) || data.airline_pnr == null || (data.airline_pnr is string && data.airline_pnr.size() <= 24))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000))
+        && data.is_demo is bool
+        && data.idempotency_key is string && data.idempotency_key.size() >= 6 && data.idempotency_key.size() <= 128
+        && data.expires_at is string && data.expires_at.size() <= 40
+        && data.expiring_notified is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.created_ts is timestamp
+        && data.updated_ts is timestamp;
+    }
+
+    function isValidPassenger(data) {
+      return data.keys().hasAll([
+          'booking_id', 'agent_id', 'agency_id', 'passenger_type',
+          'first_name', 'last_name', 'gender', 'date_of_birth',
+          'nationality', 'passport_number', 'passport_expiry', 'created_at', 'created_ts'
+        ])
+        && data.keys().hasOnly([
+          'booking_id', 'agent_id', 'agency_id', 'passenger_type',
+          'first_name', 'last_name', 'gender', 'date_of_birth',
+          'nationality', 'passport_number', 'passport_expiry', 'ticket_number',
+          'created_at', 'created_ts'
+        ])
+        && isValidId(data.booking_id)
+        && isValidId(data.agent_id)
+        && isValidId(data.agency_id)
+        && data.passenger_type in ['adult', 'child', 'infant']
+        && data.first_name is string && data.first_name.size() >= 1 && data.first_name.size() <= 80
+        && data.last_name is string && data.last_name.size() >= 1 && data.last_name.size() <= 80
+        && data.gender in ['Male', 'Female']
+        && data.date_of_birth is string && data.date_of_birth.size() <= 20
+        && data.nationality is string && data.nationality.size() >= 2 && data.nationality.size() <= 80
+        && data.passport_number is string && data.passport_number.size() >= 4 && data.passport_number.size() <= 32
+        && data.passport_expiry is string && data.passport_expiry.size() <= 20
+        && (!('ticket_number' in data) || data.ticket_number == null || (data.ticket_number is string && data.ticket_number.size() <= 40))
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidStatusHistory(data) {
+      return data.keys().hasAll(['booking_id', 'agent_id', 'agency_id', 'new_status', 'created_at', 'created_ts'])
+        && data.keys().hasOnly(['booking_id', 'agent_id', 'agency_id', 'previous_status', 'new_status', 'changed_by', 'changed_by_name', 'reason', 'created_at', 'created_ts'])
+        && isValidId(data.booking_id)
+        && isValidId(data.agent_id)
+        && isValidId(data.agency_id)
+        && (!('previous_status' in data) || data.previous_status == null || (data.previous_status is string && data.previous_status.size() <= 32))
+        && data.new_status is string && data.new_status.size() <= 32
+        && (!('changed_by' in data) || data.changed_by == null || (data.changed_by is string && data.changed_by.size() <= 128))
+        && (!('changed_by_name' in data) || data.changed_by_name == null || (data.changed_by_name is string && data.changed_by_name.size() <= 120))
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 500))
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'agency_id', 'agency_name', 'agent_id', 'booking_id', 'booking_reference',
+          'payment_date', 'payment_method', 'amount', 'transaction_reference',
+          'recorded_by', 'recorded_by_name', 'created_at', 'created_ts'
+        ])
+        && data.keys().hasOnly([
+          'agency_id', 'agency_name', 'agent_id', 'booking_id', 'booking_reference',
+          'payment_date', 'payment_method', 'amount', 'transaction_reference',
+          'notes', 'recorded_by', 'recorded_by_name', 'created_at', 'created_ts'
+        ])
+        && isValidId(data.agency_id)
+        && data.agency_name is string && data.agency_name.size() <= 160
+        && isValidId(data.agent_id)
+        && isValidId(data.booking_id)
+        && data.booking_reference is string && data.booking_reference.size() <= 40
+        && data.payment_date is string && data.payment_date.size() <= 40
+        && data.payment_method in ['Bank Transfer', 'Cash Deposit', 'Cheque', 'Credit Balance', 'Online Transfer']
+        && data.amount is number && data.amount > 0
+        && data.transaction_reference is string && data.transaction_reference.size() >= 2 && data.transaction_reference.size() <= 120
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
+        && isValidId(data.recorded_by)
+        && data.recorded_by_name is string && data.recorded_by_name.size() <= 120
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll([
+          'agency_id', 'agency_name', 'agent_id', 'entry_type',
+          'amount', 'balance_after', 'description', 'created_at', 'created_ts'
+        ])
+        && data.keys().hasOnly([
+          'agency_id', 'agency_name', 'agent_id', 'booking_id', 'booking_reference',
+          'payment_id', 'entry_type', 'amount', 'balance_after', 'description',
+          'created_by', 'created_at', 'created_ts'
+        ])
+        && isValidId(data.agency_id)
+        && data.agency_name is string && data.agency_name.size() <= 160
+        && isValidId(data.agent_id)
+        && (!('booking_id' in data) || data.booking_id == null || (data.booking_id is string && data.booking_id.size() <= 128))
+        && (!('booking_reference' in data) || data.booking_reference == null || (data.booking_reference is string && data.booking_reference.size() <= 40))
+        && (!('payment_id' in data) || data.payment_id == null || (data.payment_id is string && data.payment_id.size() <= 128))
+        && data.entry_type in ['debit', 'credit', 'adjustment']
+        && data.amount is number && data.amount >= 0
+        && data.balance_after is number && data.balance_after >= 0
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 300
+        && (!('created_by' in data) || data.created_by == null || (data.created_by is string && data.created_by.size() <= 128))
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'booking_id', 'booking_reference', 'agent_id', 'agency_id', 'agency_name',
+          'flight_number', 'departure_airport', 'arrival_airport', 'airline_pnr',
+          'file_name', 'storage_path', 'download_url', 'file_size',
+          'uploaded_by', 'uploaded_by_name', 'issued_at', 'created_at', 'created_ts'
+        ])
+        && data.keys().hasOnly([
+          'booking_id', 'booking_reference', 'agent_id', 'agency_id', 'agency_name',
+          'passenger_id', 'flight_number', 'departure_airport', 'arrival_airport',
+          'airline_pnr', 'ticket_number', 'file_name', 'storage_path', 'download_url',
+          'file_size', 'uploaded_by', 'uploaded_by_name', 'issued_at', 'created_at', 'created_ts'
+        ])
+        && isValidId(data.booking_id)
+        && data.booking_reference is string && data.booking_reference.size() <= 40
+        && isValidId(data.agent_id)
+        && isValidId(data.agency_id)
+        && data.agency_name is string && data.agency_name.size() <= 160
+        && (!('passenger_id' in data) || data.passenger_id == null || (data.passenger_id is string && data.passenger_id.size() <= 128))
+        && data.flight_number is string && data.flight_number.size() <= 24
+        && data.departure_airport is string && data.departure_airport.size() <= 8
+        && data.arrival_airport is string && data.arrival_airport.size() <= 8
+        && data.airline_pnr is string && data.airline_pnr.size() >= 3 && data.airline_pnr.size() <= 24
+        && (!('ticket_number' in data) || data.ticket_number == null || (data.ticket_number is string && data.ticket_number.size() <= 40))
+        && data.file_name is string && data.file_name.size() <= 200
+        && data.storage_path is string && data.storage_path.size() <= 400
+        && data.download_url is string && data.download_url.size() <= 1000
+        && data.file_size is number && data.file_size >= 0
+        && isValidId(data.uploaded_by)
+        && data.uploaded_by_name is string && data.uploaded_by_name.size() <= 120
+        && data.issued_at is string && data.issued_at.size() <= 40
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'user_id', 'notification_type', 'title', 'message', 'is_read', 'created_at', 'created_ts'
+        ])
+        && data.keys().hasOnly([
+          'agency_id', 'user_id', 'booking_id', 'notification_type', 'title', 'message', 'is_read', 'created_at', 'created_ts'
+        ])
+        && (!('agency_id' in data) || data.agency_id == null || (data.agency_id is string && data.agency_id.size() <= 128))
+        && isValidId(data.user_id)
+        && (!('booking_id' in data) || data.booking_id == null || (data.booking_id is string && data.booking_id.size() <= 128))
+        && data.notification_type is string && data.notification_type.size() <= 64
+        && data.title is string && data.title.size() <= 200
+        && data.message is string && data.message.size() <= 1000
+        && data.is_read is bool
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'entity_type', 'created_at', 'created_ts'])
+        && data.keys().hasOnly(['actor_id', 'actor_name', 'actor_role', 'action', 'entity_type', 'entity_id', 'details', 'created_at', 'created_ts'])
+        && (!('actor_id' in data) || data.actor_id == null || (data.actor_id is string && data.actor_id.size() <= 128))
+        && (!('actor_name' in data) || data.actor_name == null || (data.actor_name is string && data.actor_name.size() <= 120))
+        && (!('actor_role' in data) || data.actor_role == null || (data.actor_role is string && data.actor_role.size() <= 32))
+        && data.action is string && data.action.size() <= 80
+        && data.entity_type is string && data.entity_type.size() <= 64
+        && (!('entity_id' in data) || data.entity_id == null || (data.entity_id is string && data.entity_id.size() <= 128))
+        && (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 1500))
+        && data.created_at is string && data.created_at.size() <= 40
+        && data.created_ts is timestamp;
+    }
+
+    function isValidSystemSetting(data) {
+      return data.keys().hasAll(['key', 'value', 'updated_at', 'updated_ts'])
+        && data.keys().hasOnly(['key', 'value', 'updated_at', 'updated_ts'])
+        && data.key is string && data.key.size() >= 2 && data.key.size() <= 80
+        && data.value is string && data.value.size() <= 4000
+        && data.updated_at is string && data.updated_at.size() <= 40
+        && data.updated_ts is timestamp;
+    }
+
+    // =========================================================================
+    // CONNECTION HEALTH PROBE
+    // =========================================================================
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // USERS (PII isolated; strict no self-elevation)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedSuperAdmin() || isSuperAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().created_ts == request.time
+        && incoming().updated_ts == request.time
+        && (
+          (isBootstrappedSuperAdmin() && request.auth.uid == userId && incoming().role == 'super_admin' && incoming().is_active == true)
+          || (
+            request.auth.uid == userId
+            && incoming().role == 'agent'
+            && incoming().is_active == true
+            && incoming().agency_id == userId
+            && existsAfter(/databases/$(database)/documents/agencies/$(userId))
+          )
+          || isSuperAdmin()
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().created_ts == existing().created_ts
+        && incoming().updated_ts == request.time
+        && (
+          (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'updated_at', 'updated_ts'])
+          )
+          || (
+            isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'staff_permissions', 'is_active', 'full_name', 'updated_at', 'updated_ts'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // AGENCIES (PII & financial credit limit protected)
+    // =========================================================================
+    match /agencies/{agencyId} {
+      allow get: if isSignedIn() && isValidId(agencyId) && (existing().owner_uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.owner_uid == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(agencyId) && isValidAgency(incoming())
+        && incoming().created_ts == request.time
+        && incoming().updated_ts == request.time
+        && (
+          (
+            agencyId == request.auth.uid
+            && incoming().owner_uid == request.auth.uid
+            && incoming().status == 'pending'
+            && incoming().credit_limit == 0
+          )
+          || hasStaffPerm('manage_agents')
+        );
+
+      allow update: if isSignedIn() && isValidId(agencyId) && isValidAgency(incoming())
+        && incoming().owner_uid == existing().owner_uid
+        && incoming().created_ts == existing().created_ts
+        && incoming().updated_ts == request.time
+        && (
+          (
+            existing().owner_uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['owner_name', 'phone', 'whatsapp', 'business_address', 'updated_at', 'updated_ts'])
+          )
+          || (
+            hasStaffPerm('manage_agents')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'credit_limit', 'owner_name', 'phone', 'whatsapp', 'business_address', 'updated_at', 'updated_ts'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // AIRLINES
+    // =========================================================================
+    match /airlines/{airlineId} {
+      allow get: if isSignedIn() && isValidId(airlineId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(airlineId) && isValidAirline(incoming())
+        && hasStaffPerm('manage_airlines')
+        && incoming().created_ts == request.time
+        && incoming().updated_ts == request.time;
+
+      allow update: if isSignedIn() && isValidId(airlineId) && isValidAirline(incoming())
+        && hasStaffPerm('manage_airlines')
+        && incoming().created_ts == existing().created_ts
+        && incoming().updated_ts == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iata_code', 'country', 'is_active', 'updated_at', 'updated_ts']);
+
+      allow delete: if isSignedIn() && isValidId(airlineId) && hasStaffPerm('manage_airlines');
+    }
+
+    // =========================================================================
+    // GROUP ALLOCATIONS (Fares protected; agent writes locked to seat decrements)
+    // =========================================================================
+    match /group_allocations/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(groupId) && isValidGroup(incoming())
+        && hasStaffPerm('manage_groups')
+        && incoming().created_ts == request.time
+        && incoming().updated_ts == request.time;
+
+      allow update: if isSignedIn() && isValidId(groupId)
+        && incoming().updated_ts == request.time
+        && (
+          (
+            isApprovedAgent()
+            && existing().status == 'active'
+            && existing().available_seats is number
+            && incoming().available_seats is number
+            && incoming().available_seats >= 0
+            && incoming().available_seats < existing().available_seats
+            && incoming().reserved_seats is number
+            && incoming().reserved_seats >= 0
+            && (
+              (
+                (!('reserved_seats' in existing()) || !(existing().reserved_seats is number))
+                && incoming().reserved_seats == existing().available_seats - incoming().available_seats
+              )
+              || (
+                existing().reserved_seats is number
+                && incoming().reserved_seats == existing().reserved_seats + (existing().available_seats - incoming().available_seats)
+              )
+            )
+            && (
+              (incoming().available_seats == 0 && incoming().status == 'sold_out')
+              || (incoming().available_seats > 0 && incoming().status == existing().status)
+            )
+            && incoming().updated_at is string && incoming().updated_at.size() <= 40
+            && incoming().diff(existing()).affectedKeys().hasOnly(['available_seats', 'reserved_seats', 'status', 'updated_at', 'updated_ts'])
+          )
+          || (
+            isValidGroup(incoming())
+            && incoming().created_ts == existing().created_ts
+            && (hasStaffPerm('manage_groups') || hasStaffPerm('manage_bookings'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'group_name', 'category', 'airline_id', 'airline_name', 'airline_iata',
+              'origin_code', 'origin_city', 'destination_code', 'destination_city',
+              'departure_date', 'return_date', 'total_seats', 'available_seats', 'reserved_seats',
+              'adult_fare', 'child_fare', 'infant_fare', 'baggage_allowance',
+              'booking_deadline', 'status', 'description', 'updated_at', 'updated_ts'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(groupId) && hasStaffPerm('manage_groups');
+    }
+
+    // =========================================================================
+    // FLIGHTS (Fares protected; agent writes locked to seat decrements)
+    // =========================================================================
+    match /flights/{flightId} {
+      allow get: if isSignedIn() && isValidId(flightId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(flightId) && isValidFlight(incoming())
+        && hasStaffPerm('manage_flights')
+        && existsAfter(/databases/$(database)/documents/group_allocations/$(incoming().group_id))
+        && incoming().created_ts == request.time
+        && incoming().updated_ts == request.time;
+
+      allow update: if isSignedIn() && isValidId(flightId)
+        && incoming().updated_ts == request.time
+        && (
+          (
+            isApprovedAgent()
+            && existing().flight_status in ['scheduled', 'limited']
+            && existing().available_seats is number
+            && incoming().available_seats is number
+            && incoming().available_seats >= 0
+            && incoming().available_seats < existing().available_seats
+            && incoming().flight_status in ['scheduled', 'limited', 'closed']
+            && incoming().updated_at is string && incoming().updated_at.size() <= 40
+            && incoming().diff(existing()).affectedKeys().hasOnly(['available_seats', 'flight_status', 'updated_at', 'updated_ts'])
+          )
+          || (
+            isValidFlight(incoming())
+            && incoming().created_ts == existing().created_ts
+            && (hasStaffPerm('manage_flights') || hasStaffPerm('manage_bookings'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'group_id', 'airline_id', 'airline_name', 'airline_iata', 'flight_number',
+              'departure_airport', 'arrival_airport', 'departure_terminal', 'arrival_terminal',
+              'departure_date', 'departure_time', 'arrival_date', 'arrival_time',
+              'baggage_allowance', 'flight_status', 'available_seats',
+              'adult_fare', 'child_fare', 'infant_fare', 'updated_at', 'updated_ts'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(flightId) && hasStaffPerm('manage_flights');
+    }
+
+    // =========================================================================
+    // BOOKINGS (Trusted flight fare enforcement & admin-only status transitions)
+    // =========================================================================
+    function verifyAgentBookingCreate(data, u, flt, grp, fltAfter, grpAfter) {
+      return isApprovedAgentRecord(u)
+        && data.agent_id == request.auth.uid
+        && data.agency_id == u.agency_id
+        && data.booking_status == 'pending'
+        && data.payment_status == 'unpaid'
+        && data.amount_paid == 0
+        && data.remaining_balance == data.total_fare
+        && data.created_ts == request.time
+        && data.updated_ts == request.time
+        && flt.group_id == data.group_id
+        && flt.adult_fare == data.unit_adult_fare
+        && flt.child_fare == data.unit_child_fare
+        && flt.infant_fare == data.unit_infant_fare
+        && data.total_fare == (
+          data.adults_count * data.unit_adult_fare
+          + data.children_count * data.unit_child_fare
+          + data.infants_count * data.unit_infant_fare
+        )
+        && grp.status == 'active'
+        && fltAfter.available_seats == flt.available_seats - data.seated_passengers
+        && grpAfter.available_seats == grp.available_seats - data.seated_passengers;
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming())
+        && verifyAgentBookingCreate(
+          incoming(),
+          userDoc(),
+          get(/databases/$(database)/documents/flights/$(incoming().flight_id)).data,
+          get(/databases/$(database)/documents/group_allocations/$(incoming().group_id)).data,
+          getAfter(/databases/$(database)/documents/flights/$(incoming().flight_id)).data,
+          getAfter(/databases/$(database)/documents/group_allocations/$(incoming().group_id)).data
+        );
+
+      allow update: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().agent_id == existing().agent_id
+        && incoming().agency_id == existing().agency_id
+        && incoming().created_ts == existing().created_ts
+        && incoming().updated_ts == request.time
+        && !(existing().booking_status in ['confirmed', 'ticketed'] && incoming().booking_status == 'expired')
+        && (
+          (
+            hasStaffPerm('manage_bookings')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'booking_status', 'airline_pnr', 'expires_at', 'expiring_notified', 'remaining_balance', 'updated_at', 'updated_ts'
+            ])
+          )
+          || (
+            hasStaffPerm('manage_tickets')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'booking_status', 'airline_pnr', 'updated_at', 'updated_ts'
+            ])
+          )
+          || (
+            hasStaffPerm('manage_payments')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amount_paid', 'remaining_balance', 'payment_status', 'updated_at', 'updated_ts'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // BOOKING PASSENGERS (Passport PII isolated to owning agent or admin)
+    // =========================================================================
+    function verifyAgentBookingChild(agencyId, u, bkg) {
+      return isApprovedAgentRecord(u)
+        && agencyId == u.agency_id
+        && bkg.agent_id == request.auth.uid
+        && bkg.agency_id == agencyId;
+    }
+
+    match /booking_passengers/{passengerId} {
+      allow get: if isSignedIn() && isValidId(passengerId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(passengerId) && isValidPassenger(incoming())
+        && incoming().agent_id == request.auth.uid
+        && incoming().created_ts == request.time
+        && verifyAgentBookingChild(
+          incoming().agency_id,
+          userDoc(),
+          get(/databases/$(database)/documents/bookings/$(incoming().booking_id)).data
+        );
+
+      allow update: if isSignedIn() && isValidId(passengerId) && isValidPassenger(incoming())
+        && hasStaffPerm('manage_tickets')
+        && incoming().booking_id == existing().booking_id
+        && incoming().agent_id == existing().agent_id
+        && incoming().agency_id == existing().agency_id
+        && incoming().created_ts == existing().created_ts
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ticket_number']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // BOOKING STATUS HISTORY (Append-only)
+    // =========================================================================
+    match /booking_status_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(historyId) && isValidStatusHistory(incoming())
+        && incoming().created_ts == request.time
+        && (
+          (
+            incoming().agent_id == request.auth.uid
+            && incoming().new_status == 'pending'
+            && incoming().previous_status == null
+            && verifyAgentBookingChild(
+              incoming().agency_id,
+              userDoc(),
+              get(/databases/$(database)/documents/bookings/$(incoming().booking_id)).data
+            )
+          )
+          || isAdmin()
+        );
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PAYMENTS (Admin-recorded only; agents read-only on own agency)
+    // =========================================================================
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming())
+        && hasStaffPerm('manage_payments')
+        && incoming().recorded_by == request.auth.uid
+        && incoming().created_ts == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().booking_id));
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // AGENT LEDGER (Admin or booking-linked atomic debit; read-only for owner)
+    // =========================================================================
+    function verifyAgentLedgerBookingDebit(data, u, bkg) {
+      return verifyAgentBookingChild(data.agency_id, u, bkg)
+        && data.amount == bkg.total_fare;
+    }
+
+    function hasStaffFinanceOrBookingPermRecord(u) {
+      return u.is_active == true
+        && (
+          u.role == 'super_admin'
+          || (
+            u.role == 'staff_admin'
+            && (u.staff_permissions['manage_payments'] == true || u.staff_permissions['manage_bookings'] == true)
+          )
+        );
+    }
+
+    match /agent_ledger/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(entryId) && isValidLedgerEntry(incoming())
+        && incoming().created_ts == request.time
+        && (
+          (
+            incoming().agent_id == request.auth.uid
+            && incoming().entry_type == 'debit'
+            && incoming().booking_id is string
+            && verifyAgentLedgerBookingDebit(
+              incoming(),
+              userDoc(),
+              get(/databases/$(database)/documents/bookings/$(incoming().booking_id)).data
+            )
+          )
+          || isBootstrappedSuperAdmin()
+          || (userExists() && hasStaffFinanceOrBookingPermRecord(userDoc()))
+        );
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // TICKETS (Admin uploads; owning agent reads/downloads)
+    // =========================================================================
+    match /tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().agent_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.agent_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming())
+        && hasStaffPerm('manage_tickets')
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().created_ts == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().booking_id));
+
+      allow update: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming())
+        && hasStaffPerm('manage_tickets')
+        && incoming().booking_id == existing().booking_id
+        && incoming().created_ts == existing().created_ts
+        && incoming().diff(existing()).affectedKeys().hasOnly(['airline_pnr', 'ticket_number', 'file_name', 'storage_path', 'download_url', 'file_size', 'issued_at']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // NOTIFICATIONS
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isBootstrappedSuperAdmin() || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().created_ts == request.time
+        && incoming().is_read == false
+        && (
+          incoming().user_id == request.auth.uid
+          || isAdmin()
+          || incoming().notification_type in ['booking_submitted', 'agent_status']
+        );
+
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming())
+        && existing().user_id == request.auth.uid
+        && incoming().created_ts == existing().created_ts
+        && incoming().diff(existing()).affectedKeys().hasOnly(['is_read']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // AUDIT LOGS (Append-only; never editable or deletable by anyone on client)
+    // =========================================================================
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isAdmin();
+      allow list: if isBootstrappedSuperAdmin() || isAdmin();
+
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().actor_id == request.auth.uid
+        && incoming().created_ts == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // SYSTEM SETTINGS
+    // =========================================================================
+    match /system_settings/{settingKey} {
+      allow get: if isSignedIn() && isValidId(settingKey);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(settingKey) && isValidSystemSetting(incoming())
+        && hasStaffPerm('manage_settings')
+        && incoming().key == settingKey
+        && incoming().updated_ts == request.time;
+
+      allow update: if isSignedIn() && isValidId(settingKey) && isValidSystemSetting(incoming())
+        && hasStaffPerm('manage_settings')
+        && incoming().key == existing().key
+        && incoming().updated_ts == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updated_at', 'updated_ts']);
+
+      allow delete: if false;
+    }
+  }
+}
